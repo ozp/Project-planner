@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "docVersion": "piloto-rom",
+  "title": "Formulário-piloto ROM — PHQ-9 + GBO (exemplo, dados fictícios)",
+  "description": "Esqueleto do formulário-piloto da frente EBP do GestorPsi (calibracao-roteiro.md § Formulário-piloto; spec-rom-mbc.md SP-1..SP-12): abertura com aviso de rastreio + aceite, PHQ-9 (9 itens, escala 0–3 com âncoras), item de funcionalidade (não pontuável, texto curto), GBO (3 metas fictícias, 0–10) e fechamento com os avisos da spec. Conteúdo conforme o schema do motor em vigor; o motor ainda não tem telas de questionário (aceite de dois botões, escala numérica, item em branco, escore) — gaps declarados em _notas (G1–G7). Rascunho de calibração: nada publicado.",
+  "language": "pt-BR",
+  "feedback": {
+    "text": "Obrigado! Suas respostas fictícias ficam registradas para a calibração do produto."
+  },
+  "experiment": {
+    "screenColor": [
+      255,
+      255,
+      255
+    ],
+    "itiSeconds": 0,
+    "startBlock": 1,
+    "blocks": [
+      {
+        "name": "abertura",
+        "display": {
+          "kind": "TEXT"
+        },
+        "instructionText": "Este é um formulário de EXEMPLO para calibrar um produto de clínica psicológica.\nResponda com dados fictícios — nada aqui identifica você.\nAVISO: Este questionário é um instrumento de rastreio/monitoramento. Não é teste psicológico nem diagnóstico.",
+        "trials": [
+          {
+            "stem": "Aceite — concordo em responder este formulário de exemplo (dados fictícios, sem identificação).",
+            "tag": "abertura.aceite[ext-GP]"
+          }
+        ]
+      },
+      {
+        "name": "phq9",
+        "display": {
+          "kind": "TEXT"
+        },
+        "instructionText": "Nas últimas 2 semanas, com que frequência você teve problema com:\n0 = Nenhuma vez · 1 = Vários dias · 2 = Mais da metade dos dias · 3 = Quase todos os dias.",
+        "trials": [
+          {
+            "stem": "Pouco interesse ou pouco prazer em fazer as coisas",
+            "tag": "phq9.p01.0-3[ext-GP]"
+          },
+          {
+            "stem": "Se sentir para baixo, deprimido(a) ou sem perspectiva",
+            "tag": "phq9.p02.0-3[ext-GP]"
+          },
+          {
+            "stem": "Dificuldade para pegar no sono, permanecer dormindo ou dormir mais do que de costume",
+            "tag": "phq9.p03.0-3[ext-GP]"
+          },
+          {
+            "stem": "Se sentir cansado(a) ou com pouca energia",
+            "tag": "phq9.p04.0-3[ext-GP]"
+          },
+          {
+            "stem": "Pouco apetite ou comer demais",
+            "tag": "phq9.p05.0-3[ext-GP]"
+          },
+          {
+            "stem": "Se sentir mal consigo mesmo(a) — como se fosse um fracasso — ou achar que decepcionou sua família ou você mesmo(a)",
+            "tag": "phq9.p06.0-3[ext-GP]"
+          },
+          {
+            "stem": "Dificuldade para se concentrar nas coisas (como ler o jornal ou ver televisão)",
+            "tag": "phq9.p07.0-3[ext-GP]"
+          },
+          {
+            "stem": "Falar ou se mover tão devagar que as outras pessoas poderiam notar? Ou o oposto — se mover ou falar tanto que as pessoas ao redor achassem você agitado(a)",
+            "tag": "phq9.p08.0-3[ext-GP]"
+          },
+          {
+            "stem": "Pensamentos de que você seria melhor morto(a) ou de se machucar de alguma forma",
+            "tag": "phq9.p09.0-3[ext-GP]"
+          }
+        ]
+      },
+      {
+        "name": "phq9-funcionalidade",
+        "display": {
+          "kind": "TEXT"
+        },
+        "instructionText": "Última pergunta do PHQ-9 — esta NÃO entra no escore.",
+        "trials": [
+          {
+            "stem": "Se algum desses problemas dificultou o seu trabalho, cuidar das coisas em casa ou se relacionar com outras pessoas?",
+            "tag": "phq9.func.texto-nao-pontuavel[ext-GP]"
+          }
+        ]
+      },
+      {
+        "name": "gbo",
+        "display": {
+          "kind": "TEXT"
+        },
+        "instructionText": "Metas de exemplo — no produto, as metas são redigidas com o cliente. Dê uma nota de 0 a 10 para cada meta:\n0 = pior possível · 10 = totalmente alcançada.",
+        "trials": [
+          {
+            "stem": "Meta 1: dormir melhor",
+            "tag": "gbo.m1.0-10[ext-GP]"
+          },
+          {
+            "stem": "Meta 2: manter minha rotina",
+            "tag": "gbo.m2.0-10[ext-GP]"
+          },
+          {
+            "stem": "Meta 3: me relacionar melhor com as pessoas próximas",
+            "tag": "gbo.m3.0-10[ext-GP]"
+          }
+        ]
+      },
+      {
+        "name": "fechamento",
+        "display": {
+          "kind": "TEXT"
+        },
+        "instructionText": "Fim do formulário de exemplo.\n\nEste formulário é um instrumento de rastreio/monitoramento. Não substitui julgamento clínico; decisão é do profissional.",
+        "trials": [
+          {
+            "stem": "Confirmação — terminei o formulário de exemplo.",
+            "tag": "fechamento.fim"
+          }
+        ]
+      }
+    ]
+  },
+  "_notas": {
+    "status": "esqueleto-especificação — NÃO submetível pela pipeline atual (GAPS G7); o conteúdo segue o schema em vigor e o ÚNICO desvio é este bloco _notas",
+    "origem": "frente EBP do GestorPsi — execucao-ebp-2026-11/calibracao-roteiro.md § Formulário-piloto + spec-rom-mbc.md (SP-1..SP-12); criado em 2026-11-29",
+    "instrumento": "PHQ-9 PT-BR · rascunho piloto",
+    "gbo": "GBO 0–10 · 3 metas fictícias (SP-10)",
+    "marca-ext-GP": "[ext-GP] no tag = comportamento desejado além do contrato atual do motor (aceite próprio, escala numérica, item em branco/null) — alimenta ROM-D2 (não-resposta) e ROM-D5 (textos exatos dos avisos)",
+    "itens-phq9": "redação PT-BR da versão brasileira (validação Santos et al. 2013); revisão dos textos exatos fica para a calibração (ROM-D5)",
+    "GAPS": {
+      "G1-aceite": "Abertura desejada: dois botões ('Concordo e quero responder' × 'Sair'). O motor só tem tela de instrução com um botão 'Continuar' (mts-session-plugin, evento instruction) e TextBlock exige ≥1 trial — o trial de aceite do bloco 'abertura' é marcador estrutural (a resposta livre registra o aceite provisoriamente).",
+      "G2-escala": "Escala numérica com âncoras (PHQ-9 0–3; GBO 0–10) não é renderizada pelo runner: bloco TEXT captura texto livre (textarea) — a resposta sairia como texto ('2'), não número. As âncoras estão nas consignas dos blocos (conteúdo). O componente app/components/EscalaAncoras.vue já está generalizado (min/max, âncora por valor, extremos visíveis no modo compacta) e pronto para um runner de questionários.",
+      "G3-item-em-branco": "[ext-GP] Desejado (ROM-D2): avançar com resposta vazia (null) e avisar no fechamento. Motor atual bloqueia nos dois lados: cliente trava o botão com campo vazio (mts-session-plugin: 'botão liberado só com resposta não vazia') e a ingestão valida response.text minLength 1 (core/schema/trial-result.ts) — null é rejeitado com 422. Os itens marcados [ext-GP] são os que devem aceitar branco quando o motor crescer.",
+      "G4-escore-e-brancos": "Fechamento desejado: 'Escore de exemplo do PHQ-9 (soma dos 9 itens, 0–27): {{escore}} · Itens deixados em branco: {{n}}'. O motor não calcula escore nem interpola texto na tela (feedback/instructionText são fixos). No GestorPsi o escore é cálculo do domínio (SP-3, AG-01), nunca da tela; a plataforma precisaria de etapa de pontuação para exibir o escore de exemplo.",
+      "G5-ordem-dos-itens": "Blocos TEXT embaralham os trials pela seed (core/engine/engine.ts) — questionário exige ordem fixa do documento (precedente: NBACK tem ordem semântica e não embaralha). Numa sessão real, o mapeamento item↔resposta hoje exige replay determinístico pela seed (como scripts/analisa-sct.mjs); os tags por item (phq9.p01..p09, phq9.func, gbo.m1..m3) são a chave de análise.",
+      "G6-saida-InstrumentoAplicado": "Conferência campo a campo contra InstrumentoAplicado (spec-rom-mbc.md): docVersion ✓ (sessions.doc_version; export doc_version por linha — mas é a versão do DOCUMENTO, não a do instrumento); instrumento+versão ✗ (TrialResult/export não têm campo de instrumento — a versão 'PHQ-9 PT-BR · rascunho piloto' fica declarada nesta _notas); respostas por item ~parcial (response.text por trialSeq, sem identificação do item no resultado — depende do replay de G5); escore total ✗ (G4); data_hora com fuso (P-11) ~parcial (banco/export têm ingested_at timestamptz = hora de INGESTÃO no servidor; TrialResult não carrega data do cliente); origem (presencial|link) ✗ (plataforma é web/link por natureza); quem aplicou ~autoaplicação web com pseudônimo (AD-6); cliente FK — não se aplica à plataforma de pesquisa (dados fictícios no piloto).",
+      "G7-submissao": "validateExperimentDocument (ajv, additionalProperties: false em todos os níveis) rejeita a propriedade _notas — este arquivo não passa na submissão (POST /api/experiments → 422). O teste do pacote valida a variante SEM _notas (ok) e congela a falha COM _notas como vigia do gap."
+    }
+  }
+}
