@@ -8,8 +8,9 @@ export function collectExperimentRefs(doc: ExperimentDocument): string[] {
   if (doc.experiment.endTextRef) refs.add(doc.experiment.endTextRef)
   for (const block of doc.experiment.blocks) {
     if (block.instructionRef) refs.add(block.instructionRef)
-    for (const trial of block.trials) {
-      if ('stem' in trial) continue // resposta livre: estímulo é texto do documento, não ref
+    // [ext-GP] ACCEPT não tem trials; SCALE/CHOOSE/TEXT têm stem e não têm refs
+    for (const trial of block.trials ?? []) {
+      if ('stem' in trial) continue // resposta livre/escala/escolha: estímulo é texto do documento, não ref
       trial.sample.forEach(r => refs.add(r))
       if (trial.sampleSoundRef) refs.add(trial.sampleSoundRef)
       trial.comparisons.forEach(r => refs.add(r))
