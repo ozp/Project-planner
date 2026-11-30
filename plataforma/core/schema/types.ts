@@ -73,6 +73,20 @@ export interface ScaleTrial {
   compacta?: boolean
 }
 
+/** [ext-GP] Tentativa de escolha fechada [ext-GP] (questionário — perfil do
+ *  avaliador): options fechadas do documento; a resposta grava o texto das
+ *  escolhidas em `response.text` (multi: separadas por "; "). */
+export interface ChooseTrial {
+  stem: string
+  options: string[]
+  /** Permite marcar mais de uma (checkboxes) — resposta com as escolhidas. */
+  multi?: boolean
+  /** Metadado de análise — devolvido no TrialResult.itemRef (G5). */
+  tag?: string
+  /** [ext-GP] (G3 — item em branco, ROM-D2): permite avançar sem responder. */
+  allowBlank?: boolean
+}
+
 export type DisplayProtocol =
   | { kind: 'SMTS' } // simultâneo: amostra permanece
   | { kind: 'DMTS'; delaySeconds: number } // atraso: amostra some
@@ -98,6 +112,9 @@ export type DisplayProtocol =
   // Sair encerra a sessão SEM gravação completa (sessionEnd reason 'abandoned').
   // Sem trials — a tela é a decisão em si.
   | { kind: 'ACCEPT' }
+  // [ext-GP] Tela de escolha fechada (perfil do avaliador): radios (uma
+  // escolha) ou checkboxes (multi). ORDEM fixa do documento.
+  | { kind: 'CHOOSE' }
 
 export interface Block {
   name: string
@@ -133,6 +150,17 @@ export interface ScaleBlock {
   trials: ScaleTrial[]
 }
 
+/** [ext-GP] Bloco de escolha fechada (perfil do avaliador): options fechadas,
+ *  uma escolha (radio) ou multi (checkbox); SEM critério/repetição; ordem
+ *  fixa do documento. Resposta = texto das escolhidas em `response.text`. */
+export interface ChooseBlock {
+  name: string
+  instructionText?: string
+  instructionRef?: StimulusRef
+  display: { kind: 'CHOOSE' }
+  trials: ChooseTrial[]
+}
+
 /** [ext-GP] Bloco de aceite (G2): instrução + dois botões (prosseguir × sair).
  *  Sem trials — prosseguir avança; sair termina a sessão como abandono. */
 export interface AcceptBlock {
@@ -146,8 +174,9 @@ export interface AcceptBlock {
   declineLabel?: string
 }
 
-/** Documento pode misturar blocos de escolha, resposta livre, escala e aceite. */
-export type AnyBlock = Block | TextBlock | ScaleBlock | AcceptBlock
+/** Documento pode misturar blocos de escolha, resposta livre, escala, escolha
+ *  fechada e aceite. */
+export type AnyBlock = Block | TextBlock | ScaleBlock | ChooseBlock | AcceptBlock
 
 export interface ExperimentConfig {
   screenColor?: [number, number, number]

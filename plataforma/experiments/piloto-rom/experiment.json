@@ -31,6 +31,40 @@
         "declineLabel": "Sair"
       },
       {
+        "name": "perfil",
+        "display": {
+          "kind": "CHOOSE"
+        },
+        "instructionText": "Perfil do avaliador — opcional; nada aqui é identificação obrigatória. Serve para cruzar a calibração com quem respondeu.",
+        "trials": [
+          {
+            "stem": "Há quanto tempo você atua como psicólogo(a)?",
+            "options": [
+              "Menos de 2 anos",
+              "2–5 anos",
+              "5–10 anos",
+              "10–20 anos",
+              "Mais de 20 anos"
+            ],
+            "tag": "perfil.experiencia",
+            "allowBlank": true
+          },
+          {
+            "stem": "Qual a sua abordagem principal?",
+            "options": [
+              "TCC",
+              "Psicanálise",
+              "Humanista/Fenomenológica",
+              "Sistêmica",
+              "Behaviorista/Análise do Comportamento",
+              "Outra ou mista"
+            ],
+            "tag": "perfil.abordagem",
+            "allowBlank": true
+          }
+        ]
+      },
+      {
         "name": "phq9",
         "display": {
           "kind": "SCALE"
@@ -241,6 +275,43 @@
             "compacta": true
           }
         ]
+      },
+      {
+        "name": "contato",
+        "display": {
+          "kind": "CHOOSE"
+        },
+        "instructionText": "Por último — se quiser manter contato sobre este projeto. Tudo opcional.",
+        "trials": [
+          {
+            "stem": "Quer acompanhar as próximas fases deste projeto?",
+            "options": [
+              "Sim, quero acompanhar",
+              "Por enquanto, não"
+            ],
+            "tag": "contato.acompanhar",
+            "allowBlank": true
+          }
+        ]
+      },
+      {
+        "name": "contato-livre",
+        "display": {
+          "kind": "TEXT"
+        },
+        "instructionText": "Campos livres — pode deixar em branco.",
+        "trials": [
+          {
+            "stem": "Se quiser, deixe o seu nome (opcional).",
+            "tag": "contato.nome",
+            "allowBlank": true
+          },
+          {
+            "stem": "Tem algum tema de especial interesse para as próximas fases? (opcional)",
+            "tag": "contato.assunto",
+            "allowBlank": true
+          }
+        ]
       }
     ]
   },
@@ -251,6 +322,7 @@
     "gbo": "GBO 0–10 · 3 metas fictícias (SP-10)",
     "marca-ext-GP": "allowBlank nos itens = ROM-D2 (item em branco grava value null e o fechamento conta); textos exatos dos avisos = ROM-D5 (calibrar)",
     "itens-phq9": "redação PT-BR da versão brasileira (validação Santos et al. 2013); revisão dos textos exatos fica para a calibração (ROM-D5)",
+    "perfil-e-contato": "pedido do ozp (30/11): profile do avaliador (tempo de experiência, abordagem principal — CHOOSE opcional) no início e opt-in de contato no fim (nome opcional, acompanhar o projeto, tema de interesse) — sustenta o cruzamento da calibração e o relacionamento com os clínicos",
     "GAPS-resolvidos": {
       "G1-aceite": "RESOLVIDO — bloco ACCEPT (dois botões; sair = sessão abandona sem gravação completa)",
       "G2-escala": "RESOLVIDO — bloco SCALE renderizado com EscalaAncoras generalizada (min/max; modo foco × compacta com extremos visíveis)",

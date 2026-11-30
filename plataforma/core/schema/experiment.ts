@@ -157,6 +157,39 @@ const scaleBlockSchema = {
   },
 }
 
+// [ext-GP] Bloco de escolha fechada (perfil do avaliador): options fechadas,
+// uma escolha (radio) ou multi (checkbox); ordem fixa; SEM criterion/repetição
+const chooseBlockSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['name', 'display', 'trials'],
+  properties: {
+    ...blockCommon,
+    display: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind'],
+      properties: { kind: { const: 'CHOOSE' } },
+    },
+    trials: {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['stem', 'options'],
+        properties: {
+          stem: { type: 'string', minLength: 1, maxLength: 500 },
+          options: { type: 'array', minItems: 2, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 200 } },
+          multi: { type: 'boolean' },
+          tag: { type: 'string', minLength: 1, maxLength: 64 },
+          allowBlank: { type: 'boolean' },
+        },
+      },
+    },
+  },
+}
+
 // [ext-GP] Bloco de aceite (G2): instrução + dois botões (prosseguir × sair);
 // sem trials — a tela é a decisão em si
 const acceptBlockSchema = {
@@ -210,7 +243,7 @@ const experimentJsonSchema = {
         blocks: {
           type: 'array',
           minItems: 1,
-          items: { oneOf: [choiceBlockSchema, textBlockSchema, scaleBlockSchema, acceptBlockSchema] },
+          items: { oneOf: [choiceBlockSchema, textBlockSchema, scaleBlockSchema, chooseBlockSchema, acceptBlockSchema] },
         },
         // [ext-GP] (G4 — escore do questionário): soma determinística das
         // respostas numéricas do bloco nomeado, exibida no fechamento
@@ -281,6 +314,16 @@ function semanticRules(doc: ExperimentDocument, errors: string[]): void {
       })
       return
     }
+    if (block.display.kind === 'CHOOSE') {
+      // [ext-GP] perfil do avaliador: opções fechadas e distintas
+      block.trials.forEach((trial, ti) => {
+        const t = `${at}.trials[${ti}]`
+        if (new Set(trial.options).size !== trial.options.length) {
+          errors.push(`${t}.options: opções duplicadas`)
+        }
+      })
+      return
+    }
     if (block.display.kind === 'ACCEPT') return // a tela é a decisão em si — sem tentativas
     if (block.criterion > block.trials.length) {
       errors.push(`${at}.criterion: ${block.criterion} > tentativas do bloco (${block.trials.length})`)
@@ -343,6 +386,13 @@ export function validateExperimentDocument(input: unknown): ValidationResult {
       block.trials.forEach((t, ti) => {
         assertNoActiveContent(`experiment.blocks[${bi}].trials[${ti}].stem`, t.stem, errors)
         if (t.anchors) assertNoActiveContent(`experiment.blocks[${bi}].trials[${ti}].anchors`, t.anchors.join('\n'), errors)
+      })
+      return
+    }
+    if (block.display.kind === 'CHOOSE') {
+      block.trials.forEach((t, ti) => {
+        assertNoActiveContent(`experiment.blocks[${bi}].trials[${ti}].stem`, t.stem, errors)
+        assertNoActiveContent(`experiment.blocks[${bi}].trials[${ti}].options`, t.options.join('\n'), errors)
       })
       return
     }

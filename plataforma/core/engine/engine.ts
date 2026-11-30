@@ -4,7 +4,7 @@
 // devolvem a resposta do respondente (respond). Sem HTTP, DOM, clock ou LLM.
 // [ext-GP] Blocos SCALE (questionário — ordem fixa, uma passagem, allowBlank)
 // e ACCEPT (aceite de dois botões; sair = abandono sem gravação completa).
-import type { DisplayProtocol, ExperimentDocument, ScaleTrial, StimulusRef, TextTrial, Trial } from '../schema'
+import type { ChooseTrial, DisplayProtocol, ExperimentDocument, ScaleTrial, StimulusRef, TextTrial, Trial } from '../schema'
 import { mulberry32, shuffled } from './prng'
 
 export interface PresentedTrial {
@@ -36,12 +36,21 @@ export interface PresentedScaleTrial {
   blockName: string
 }
 
+/** [ext-GP] (perfil do avaliador): item de escolha fechada apresentado na ordem fixa do documento. */
+export interface PresentedChooseTrial {
+  trial: Readonly<ChooseTrial>
+  display: { kind: 'CHOOSE' }
+  trialSeq: number
+  blockName: string
+}
+
 export type EngineEvent =
   | { kind: 'blockStart'; blockName: string; repetition: number }
   | { kind: 'instruction'; blockName: string; instructionText?: string; instructionRef?: string }
   | { kind: 'trial'; presentation: PresentedTrial }
   | { kind: 'textTrial'; presentation: PresentedTextTrial }
   | { kind: 'scaleTrial'; presentation: PresentedScaleTrial }
+  | { kind: 'chooseTrial'; presentation: PresentedChooseTrial }
   | { kind: 'acceptScreen'; blockName: string; instructionText?: string; instructionRef?: string; acceptLabel?: string; declineLabel?: string }
   | { kind: 'blockEnd'; blockName: string; passed: boolean; correct: number; total: number; repetition: number }
   | { kind: 'sessionEnd'; reason: 'completed' | 'maxRepetitions' | 'abandoned' }
@@ -69,11 +78,12 @@ export class MtsEngine {
   private repetition = 1
   private blockCorrect = 0
   private blockTotal = 0
-  private queue: readonly (Trial | TextTrial | ScaleTrial)[] = [] // linhas da passagem atual (embaralhadas)
+  private queue: readonly (Trial | TextTrial | ScaleTrial | ChooseTrial)[] = [] // linhas da passagem atual (embaralhadas)
   private pending:
     | { kind: 'choice'; trial: Readonly<Trial> }
     | { kind: 'text'; trial: Readonly<TextTrial> }
     | { kind: 'scale'; trial: Readonly<ScaleTrial> }
+    | { kind: 'choose'; trial: Readonly<ChooseTrial> }
     | { kind: 'accept'; blockName: string }
     | null = null
   private trialSeq = -1
@@ -127,7 +137,7 @@ export class MtsEngine {
       // princípio) e ACCEPT [ext-GP] (sem tentativas). Blocos TEXT embaralham:
       // reduz efeito de ordem dos stems, reproduzível pela seed.
       if (block.display.kind === 'ACCEPT') this.queue = []
-      else if (block.display.kind === 'NBACK' || block.display.kind === 'SCALE') this.queue = block.trials
+      else if (block.display.kind === 'NBACK' || block.display.kind === 'SCALE' || block.display.kind === 'CHOOSE') this.queue = block.trials
       else this.queue = shuffled(block.trials, this.rand)
       this.blockCorrect = 0
       this.blockTotal = 0
@@ -177,6 +187,20 @@ export class MtsEngine {
           },
         }
       }
+      if ('options' in nextTrial) {
+        // [ext-GP] (perfil do avaliador) item de escolha fechada — ordem fixa
+        this.pending = { kind: 'choose', trial: nextTrial }
+        this.lastEvent = 'chooseTrial'
+        return {
+          kind: 'chooseTrial',
+          presentation: {
+            trial: nextTrial,
+            display: { kind: 'CHOOSE' },
+            trialSeq: this.trialSeq,
+            blockName: block.name,
+          },
+        }
+      }
       if ('stem' in nextTrial) {
         this.pending = { kind: 'text', trial: nextTrial }
         this.lastEvent = 'textTrial'
@@ -212,9 +236,8 @@ export class MtsEngine {
     // passagem esgotada: emite blockEnd e agenda a decisão (o dado do bloco é científico)
     this.lastEvent = 'blockEnd'
     const lastBlock = this.blockIndex === this.doc.experiment.blocks.length - 1
-    // bloco TEXT não pontua acertos nem repete: análise de conteúdo, não mastery
-    // [ext-GP] SCALE/ACCEPT idem — questionário e aceite são uma passagem
-    const onePass = block.display.kind === 'TEXT' || block.display.kind === 'SCALE' || block.display.kind === 'ACCEPT'
+    // [ext-GP] SCALE/ACCEPT/CHOOSE: uma passagem — questionário e aceite
+    const onePass = block.display.kind === 'TEXT' || block.display.kind === 'SCALE' || block.display.kind === 'CHOOSE' || block.display.kind === 'ACCEPT'
     const passed = onePass || this.blockCorrect >= block.criterion
     this.afterBlockEnd = onePass
       ? (lastBlock ? 'finish-done' : 'advance')
@@ -264,6 +287,21 @@ export class MtsEngine {
       if (!Number.isInteger(value) || value < trial.trial.min || value > trial.trial.max) {
         throw new Error(`engine: valor ${value} fora da escala ${trial.trial.min}–${trial.trial.max} (inteiro)`)
       }
+    }
+    this.blockTotal += 1
+    this.pending = null
+  }
+
+  /** [ext-GP] (perfil do avaliador) Registra a escolha fechada — texto das
+   *  escolhidas (multi: "; "-separado); null só com allowBlank (ROM-D2). */
+  respondChoice(text: string | null): void {
+    const trial = this.pending
+    if (!trial) throw new Error('engine: respondChoice() sem trial pendente')
+    if (trial.kind !== 'choose') throw new Error('engine: respondChoice() sobre tentativa não-CHOOSE')
+    if (text === null) {
+      if (!trial.trial.allowBlank) throw new Error(`engine: item "${trial.trial.stem}" sem allowBlank exige escolha — null proibido`)
+    } else {
+      if (text.trim().length === 0) throw new Error('engine: escolha vazia e sem allowBlank')
     }
     this.blockTotal += 1
     this.pending = null

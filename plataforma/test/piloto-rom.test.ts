@@ -25,15 +25,39 @@ describe('pacote piloto-rom (formulário-piloto EBP, motor estendido)', () => {
     expect(v.ok).toBe(true)
   })
 
-  it('telas na ordem: abertura (ACCEPT) → phq9 (SCALE) → funcionalidade (TEXT) → gbo (SCALE) — fechamento é feedback + summaryScore', () => {
+  it('telas na ordem: abertura (ACCEPT) → perfil (CHOOSE) → phq9 (SCALE) → funcionalidade (TEXT) → gbo (SCALE) → contato (CHOOSE) → contato-livre (TEXT)', () => {
     expect(doc.experiment.blocks.map(b => [b.name, b.display.kind])).toEqual([
       ['abertura', 'ACCEPT'],
+      ['perfil', 'CHOOSE'],
       ['phq9', 'SCALE'],
       ['phq9-funcionalidade', 'TEXT'],
       ['gbo', 'SCALE'],
+      ['contato', 'CHOOSE'],
+      ['contato-livre', 'TEXT'],
     ])
     expect(doc.experiment.participantPipeline).toBe('form')
     expect(doc.experiment.summaryScore).toEqual({ blockName: 'phq9', label: 'Escore de exemplo (PHQ-9, soma dos 9 itens)' })
+  })
+
+  it('perfil do avaliador [ext-GP]: tempo de experiência e abordagem, opcionais', () => {
+    const b = bloco('perfil') as { instructionText?: string, trials: Array<{ stem: string, options: string[], tag: string, allowBlank?: boolean, multi?: boolean }> }
+    expect(b.instructionText).toContain('Perfil do avaliador')
+    expect(b.trials.map(t => t.tag)).toEqual(['perfil.experiencia', 'perfil.abordagem'])
+    expect(b.trials[0]!.options).toEqual(['Menos de 2 anos', '2–5 anos', '5–10 anos', '10–20 anos', 'Mais de 20 anos'])
+    expect(b.trials[1]!.options).toContain('TCC')
+    expect(b.trials[1]!.options).toContain('Psicanálise')
+    for (const t of b.trials) expect(t.allowBlank).toBe(true)
+    expect(b.trials.every(t => t.multi !== true)).toBe(true)
+  })
+
+  it('contato [ext-GP]: opt-in de acompanhamento + nome e tema livres (opcionais)', () => {
+    const c = bloco('contato') as { instructionText?: string, trials: Array<{ stem: string, options: string[], tag: string, allowBlank?: boolean }> }
+    expect(c.instructionText).toContain('Tudo opcional')
+    expect(c.trials[0]!.tag).toBe('contato.acompanhar')
+    expect(c.trials[0]!.options).toEqual(['Sim, quero acompanhar', 'Por enquanto, não'])
+    const cl = bloco('contato-livre') as { trials: Array<{ stem: string, tag: string, allowBlank?: boolean }> }
+    expect(cl.trials.map(t => t.tag)).toEqual(['contato.nome', 'contato.assunto'])
+    for (const t of [...c.trials, ...cl.trials]) expect(t.allowBlank).toBe(true)
   })
 
   it('abertura ACCEPT: contexto fictício + aviso de rastreio/não diagnóstico + rótulos dos botões', () => {

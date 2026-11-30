@@ -21,6 +21,16 @@ const jornada = (): { evs: Array<{ kind: string }>, results: TrialResult[], reas
     if (ev.kind === 'instruction' || ev.kind === 'blockStart' || ev.kind === 'blockEnd') continue
     if (ev.kind === 'acceptScreen') { engine.accept(); continue }
     const timing = { rtSampleMs: 0, rtComparisonMs: 10, trialMs: 10 }
+    if (ev.kind === 'chooseTrial') {
+      // perfil/contato: responde a primeira opção (jornada sintética)
+      engine.respondChoice(ev.presentation.trial.options[0]!)
+      resultados.push({
+        schemaVersion: 1, sessionId: 's-test', respondentClass: 'human',
+        trialSeq: ev.presentation.trialSeq, blockName: ev.presentation.blockName,
+        itemRef: ev.presentation.trial.tag, response: { text: ev.presentation.trial.options[0]! }, timing,
+      })
+      continue
+    }
     if (ev.kind === 'textTrial') {
       engine.respondText('')
       resultados.push({
@@ -61,10 +71,12 @@ describe('engine × piloto-rom [ext-GP] (ACCEPT + SCALE + TEXT allowBlank)', () 
     // resultados: itemRef carrega o tag do documento (G5) e a sequência é contínua
     expect(results.map(r => r.itemRef).filter(Boolean)).toContain('phq9.p01')
     expect(results.map(r => r.trialSeq).every((v, i) => v === i)).toBe(true)
-    // G5 — ordem fixa do documento: p01..p09, funcionalidade, m1..m3 (sem shuffle)
+    // G5 — ordem fixa do documento: perfil, p01..p09, funcionalidade, m1..m3, contato (sem shuffle)
     expect(results.filter(r => r.itemRef).map(r => r.itemRef)).toEqual([
+      'perfil.experiencia', 'perfil.abordagem',
       'phq9.p01', 'phq9.p02', 'phq9.p03', 'phq9.p04', 'phq9.p05', 'phq9.p06', 'phq9.p07', 'phq9.p08', 'phq9.p09',
       'phq9.func', 'gbo.m1', 'gbo.m2', 'gbo.m3',
+      'contato.acompanhar', 'contato.nome', 'contato.assunto',
     ])
     // brancos: funcionalidade (response {} sem text/value) + escalas com valor
     expect(results.find(r => r.itemRef === 'phq9.func')!.response).toEqual({})
@@ -77,6 +89,7 @@ describe('engine × piloto-rom [ext-GP] (ACCEPT + SCALE + TEXT allowBlank)', () 
       const ev = engine.next()
       if (ev.kind === 'scaleTrial') break
       if (ev.kind === 'acceptScreen') engine.accept()
+      if (ev.kind === 'chooseTrial') engine.respondChoice(ev.presentation.trial.options[0]!)
     }
     expect(() => engine.respondValue(4)).toThrow(/escala 0–3/)
     expect(() => engine.respondValue(1.5)).toThrow(/inteiro/)

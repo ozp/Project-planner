@@ -118,6 +118,53 @@ export class MtsSessionPlugin implements JsPsychPlugin<MtsSessionParams> {
           engine.accept()
           continue
         }
+        if (ev.kind === 'chooseTrial') {
+          // [ext-GP] (perfil do avaliador) escolha fechada: radios (uma escolha)
+          // × checkboxes (multi). allowBlank: avançar sem responder (ROM-D2).
+          // Resposta = texto das escolhidas em response.text; itemRef = tag (G5).
+          const p = ev.presentation
+          const t0 = performance.now()
+          const t = p.trial
+          const multi = t.multi === true
+          const entrada = multi ? 'input[type="checkbox"]' : 'input[type="radio"]'
+          const itens = t.options.map((o, i) => `<label style="display:flex;align-items:baseline;gap:.6rem;padding:.45rem .6rem;cursor:pointer">
+            <input type="${multi ? 'checkbox' : 'radio'}" name="choose-resp" value="${o}" style="transform:scale(1.2)">
+            <span>${o}</span>
+          </label>`).join('')
+          stage.innerHTML = `
+            <div style="max-width:680px;padding:24px;text-align:left">
+              <p id="choose-stem" style="font-size:1.35rem;line-height:1.5;margin:8px 0 14px">${t.stem}</p>
+              <div id="choose-lista" style="display:grid;gap:.25rem">${itens}</div>
+              <p><button id="choose-go" ${t.allowBlank ? '' : 'disabled'} style="font-size:1.1rem;padding:.6rem 2rem;margin-top:12px">Continuar</button></p>
+            </div>`
+          const go = stage.querySelector<HTMLButtonElement>('#choose-go')!
+          if (!t.allowBlank) {
+            stage.querySelectorAll<HTMLInputElement>(entrada).forEach(el => {
+              el.addEventListener('change', () => {
+                go.disabled = !stage.querySelectorAll<HTMLInputElement>(`${entrada}:checked`).length
+              })
+            })
+          }
+          await new Promise<void>(resolve => {
+            go.addEventListener('click', () => resolve(), { once: true })
+          })
+          const fim = performance.now()
+          const escolhidas = [...stage.querySelectorAll<HTMLInputElement>(`${entrada}:checked`)].map(el => el.value)
+          engine.respondChoice(escolhidas.length ? escolhidas.join('; ') : null)
+          batch.add({
+            schemaVersion: 1,
+            sessionId,
+            respondentClass: 'human',
+            trialSeq: p.trialSeq,
+            blockName: p.blockName,
+            itemRef: t.tag,
+            response: escolhidas.length ? { text: escolhidas.join('; ') } : {},
+            timing: { rtSampleMs: 0, rtComparisonMs: fim - t0, trialMs: fim - t0 },
+          })
+          stage.innerHTML = ''
+          await wait(doc.experiment.itiSeconds * 1000)
+          continue
+        }
         if (ev.kind === 'scaleTrial') {
           // [ext-GP] (G1) item de escala: stem + escada min–max com âncoras
           // (modo foco com âncora por linha × modo compacta segmentado).
