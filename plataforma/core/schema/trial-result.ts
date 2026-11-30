@@ -22,6 +22,8 @@ const trialResultJsonSchema = {
     respondentClass: { enum: ['human', 'synthetic'] },
     trialSeq: { type: 'integer', minimum: 0 },
     blockName: { type: 'string', minLength: 1 },
+    // [ext-GP] (G5): identificação do item — o `tag` do stem/escala do documento
+    itemRef: { type: 'string', minLength: 1, maxLength: 64 },
     stimulusHashes: {
       type: 'object',
       additionalProperties: false,
@@ -37,6 +39,9 @@ const trialResultJsonSchema = {
       properties: {
         selectedRef: stimulusRef,
         text: { type: 'string', minLength: 1, maxLength: 20000 },
+        // [ext-GP] (G1/G3 — questionário): valor da escala; null = item em
+        // branco permitido (ROM-D2). Mutuamente exclusivo com selectedRef/text
+        value: { type: ['integer', 'null'] },
       },
     },
     correct: { type: 'boolean' },
@@ -104,6 +109,19 @@ export function validateTrialResult(input: unknown): ValidationResult {
   // selectedRef apresentado deve estar entre os comparativos da tentativa
   if (tr.response.selectedRef && !tr.stimulusHashes?.comparisons.includes(tr.response.selectedRef)) {
     errors.push('response.selectedRef: não está em stimulusHashes.comparisons')
+  }
+  // [ext-GP] uma resposta, uma natureza: value não coexiste com selectedRef/text
+  if ('value' in tr.response && tr.response.value !== undefined) {
+    if (tr.response.selectedRef !== undefined) {
+      errors.push('response: value e selectedRef são mutuamente exclusivos')
+    }
+    if (tr.response.text !== undefined) {
+      errors.push('response: value e text são mutuamente exclusivos')
+    }
+  }
+  // item em branco (value null) exige itemRef — sem ele o resultado é rótulo-órfão
+  if (tr.response.value === null && !tr.itemRef) {
+    errors.push('response.value null (item em branco) exige itemRef identificando o item')
   }
   return { ok: errors.length === 0, errors }
 }

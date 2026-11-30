@@ -1,12 +1,10 @@
-// Esqueleto do formulário-piloto ROM (frente EBP do GestorPsi —
-// calibracao-roteiro.md § Formulário-piloto; spec-rom-mbc.md SP-1..SP-12).
-// O motor ainda não tem telas de questionário (aceite de dois botões, escala
-// numérica, item em branco, escore): o CONTEÚDO segue o schema em vigor e o
-// ÚNICO desvio é o bloco _notas — este teste vigia exatamente isso (G7).
+// Pacote piloto-rom (frente EBP do GestorPsi) — estado APÓS a extensão do
+// motor (30/11): telas SCALE/ACCEPT, allowBlank (ROM-D2), itemRef (G5),
+// summaryScore (G4), pipeline 'form' e _notas aceito (G7).
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { validateExperimentDocument } from '@core/schema'
-import type { ExperimentDocument, TextBlock } from '@core/schema'
+import { validateExperimentDocument, validateTrialResult } from '@core/schema'
+import type { ExperimentDocument } from '@core/schema'
 
 const dir = new URL('../experiments/piloto-rom/', import.meta.url)
 const raw = JSON.parse(readFileSync(new URL('experiment.json', dir), 'utf8')) as Record<string, unknown>
@@ -15,107 +13,124 @@ const notas = raw._notas as {
   status: string
   instrumento: string
   'marca-ext-GP': string
-  GAPS: Record<string, string>
+  'GAPS-resolvidos': Record<string, string>
+  'GAPS-pendentes': Record<string, string>
 }
-const { _notas, ...docSemNotas } = raw
-const block = (name: string): TextBlock =>
-  doc.experiment.blocks.find(b => b.name === name) as TextBlock
-const trialsOf = (name: string) => block(name).trials as Array<{ stem: string, tag?: string }>
+const bloco = (name: string) => doc.experiment.blocks.find(b => b.name === name)!
 
-describe('pacote piloto-rom (esqueleto do formulário-piloto EBP)', () => {
-  it('conteúdo segue o schema atual — o único desvio é _notas (não submetível: G7)', () => {
-    const semNotas = validateExperimentDocument(docSemNotas)
-    expect(semNotas.errors).toEqual([])
-    expect(semNotas.ok).toBe(true)
-    // vigia do gap: com _notas o documento É rejeitado (additionalProperties: false
-    // — o ajv aponta a raiz "/" sem nomear o campo; o que vigia é a própria falha)
-    const completo = validateExperimentDocument(raw)
-    expect(completo.ok).toBe(false)
-    expect(completo.errors.join(' ')).toContain('must NOT have additional properties')
+describe('pacote piloto-rom (formulário-piloto EBP, motor estendido)', () => {
+  it('G7 fechado: o documento COMPLETO (com _notas) valida', () => {
+    const v = validateExperimentDocument(raw)
+    expect(v.errors).toEqual([])
+    expect(v.ok).toBe(true)
   })
 
-  it('telas na ordem a–d: abertura → phq9 → funcionalidade → gbo → fechamento', () => {
-    expect(doc.experiment.blocks.map(b => b.name)).toEqual([
-      'abertura', 'phq9', 'phq9-funcionalidade', 'gbo', 'fechamento',
+  it('telas na ordem: abertura (ACCEPT) → phq9 (SCALE) → funcionalidade (TEXT) → gbo (SCALE) — fechamento é feedback + summaryScore', () => {
+    expect(doc.experiment.blocks.map(b => [b.name, b.display.kind])).toEqual([
+      ['abertura', 'ACCEPT'],
+      ['phq9', 'SCALE'],
+      ['phq9-funcionalidade', 'TEXT'],
+      ['gbo', 'SCALE'],
     ])
-    for (const b of doc.experiment.blocks) expect(b.display.kind).toBe('TEXT')
+    expect(doc.experiment.participantPipeline).toBe('form')
+    expect(doc.experiment.summaryScore).toEqual({ blockName: 'phq9', label: 'Escore de exemplo (PHQ-9, soma dos 9 itens)' })
   })
 
-  it('abertura: contexto fictício + aviso de rastreio/não diagnóstico + aceite [ext-GP]', () => {
-    const b = block('abertura')
+  it('abertura ACCEPT: contexto fictício + aviso de rastreio/não diagnóstico + rótulos dos botões', () => {
+    const b = bloco('abertura') as { instructionText?: string, acceptLabel?: string, declineLabel?: string }
     expect(b.instructionText).toContain('formulário de EXEMPLO')
     expect(b.instructionText).toContain('dados fictícios')
     expect(b.instructionText).toContain('instrumento de rastreio/monitoramento')
     expect(b.instructionText).toContain('Não é teste psicológico nem diagnóstico')
-    const aceite = trialsOf('abertura')
-    expect(aceite).toHaveLength(1)
-    expect(aceite[0]!.tag).toBe('abertura.aceite[ext-GP]')
     // SP-1: "teste psicológico" só aparece na negação explícita
     expect(b.instructionText!.match(/teste psicológico/g)).toHaveLength(1)
+    expect(b.acceptLabel).toBe('Concordo e quero responder')
+    expect(b.declineLabel).toBe('Sair')
   })
 
-  it('phq9: enunciado oficial + 4 âncoras 0–3; 9 itens com tags p01..p09 [ext-GP]', () => {
-    const b = block('phq9')
+  it('phq9 SCALE: enunciado oficial, 9 itens 0–3 com 4 âncoras e allowBlank (ROM-D2)', () => {
+    const b = bloco('phq9') as { instructionText?: string, trials: Array<{ stem: string, min: number, max: number, anchors: string[], allowBlank?: boolean, tag: string }> }
     expect(b.instructionText).toContain('Nas últimas 2 semanas, com que frequência você teve problema com:')
-    for (const a of ['Nenhuma vez', 'Vários dias', 'Mais da metade dos dias', 'Quase todos os dias']) {
-      expect(b.instructionText).toContain(a)
+    expect(b.trials).toHaveLength(9)
+    for (const t of b.trials) {
+      expect(t.min).toBe(0)
+      expect(t.max).toBe(3)
+      expect(t.anchors).toEqual(['Nenhuma vez', 'Vários dias', 'Mais da metade dos dias', 'Quase todos os dias'])
+      expect(t.allowBlank).toBe(true)
     }
-    const ts = trialsOf('phq9')
-    expect(ts).toHaveLength(9)
-    expect(ts.map(t => t.tag)).toEqual([
-      'phq9.p01.0-3[ext-GP]', 'phq9.p02.0-3[ext-GP]', 'phq9.p03.0-3[ext-GP]',
-      'phq9.p04.0-3[ext-GP]', 'phq9.p05.0-3[ext-GP]', 'phq9.p06.0-3[ext-GP]',
-      'phq9.p07.0-3[ext-GP]', 'phq9.p08.0-3[ext-GP]', 'phq9.p09.0-3[ext-GP]',
+    expect(b.trials.map(t => t.tag)).toEqual([
+      'phq9.p01', 'phq9.p02', 'phq9.p03', 'phq9.p04', 'phq9.p05', 'phq9.p06', 'phq9.p07', 'phq9.p08', 'phq9.p09',
     ])
-    // stems oficiais: um por item, sem repetição
-    expect(new Set(ts.map(t => t.stem)).size).toBe(9)
-    expect(ts[0]!.stem).toContain('Pouco interesse ou pouco prazer')
-    expect(ts[8]!.stem).toContain('Pensamentos de que você seria melhor morto')
+    expect(new Set(b.trials.map(t => t.stem)).size).toBe(9)
+    expect(b.trials[0]!.stem).toContain('Pouco interesse ou pouco prazer')
+    expect(b.trials[8]!.stem).toContain('Pensamentos de que você seria melhor morto')
   })
 
-  it('funcionalidade: texto curto, marcado como não pontuável', () => {
-    const ts = trialsOf('phq9-funcionalidade')
-    expect(ts).toHaveLength(1)
-    expect(ts[0]!.tag).toBe('phq9.func.texto-nao-pontuavel[ext-GP]')
-    expect(ts[0]!.stem).toContain('trabalho, cuidar das coisas em casa')
-    expect(block('phq9-funcionalidade').instructionText).toContain('NÃO entra no escore')
+  it('funcionalidade: TEXT opcional (allowBlank), marcado como não pontuável', () => {
+    const b = bloco('phq9-funcionalidade') as { instructionText?: string, trials: Array<{ stem: string, allowBlank?: boolean, tag: string }> }
+    expect(b.instructionText).toContain('NÃO entra no escore')
+    expect(b.trials[0]!.allowBlank).toBe(true)
+    expect(b.trials[0]!.tag).toBe('phq9.func')
+    expect(b.trials[0]!.stem).toContain('trabalho, cuidar das coisas em casa')
   })
 
-  it('gbo: 3 metas fictícias 0–10 com âncoras nos extremos', () => {
-    const b = block('gbo')
+  it('gbo SCALE: 3 metas fictícias 0–10, modo compacta, extremos ancorados, allowBlank', () => {
+    const b = bloco('gbo') as { instructionText?: string, trials: Array<{ stem: string, min: number, max: number, anchors: string[], compacta?: boolean, tag: string }> }
     expect(b.instructionText).toContain('0 = pior possível')
     expect(b.instructionText).toContain('10 = totalmente alcançada')
-    expect(b.instructionText).toContain('nota de 0 a 10')
-    const ts = trialsOf('gbo')
-    expect(ts.map(t => t.tag)).toEqual(['gbo.m1.0-10[ext-GP]', 'gbo.m2.0-10[ext-GP]', 'gbo.m3.0-10[ext-GP]'])
-    expect(ts.map(t => t.stem)).toEqual([
-      'Meta 1: dormir melhor', 'Meta 2: manter minha rotina', 'Meta 3: me relacionar melhor com as pessoas próximas',
-    ])
+    expect(b.trials.map(t => t.tag)).toEqual(['gbo.m1', 'gbo.m2', 'gbo.m3'])
+    for (const t of b.trials) {
+      expect(t.min).toBe(0)
+      expect(t.max).toBe(10)
+      expect(t.compacta).toBe(true)
+      expect(t.allowBlank).toBe(true)
+      expect(t.anchors[0]).toBe('Pior possível')
+      expect(t.anchors[10]).toBe('Totalmente alcançada')
+      expect(t.anchors.slice(1, 10).every(a => a === '')).toBe(true)
+    }
   })
 
-  it('fechamento: aviso "não substitui julgamento clínico" + confirmação de gravação', () => {
-    expect(block('fechamento').instructionText).toContain('instrumento de rastreio/monitoramento')
-    expect(block('fechamento').instructionText).toContain('Não substitui julgamento clínico; decisão é do profissional.')
+  it('fechamento: feedback com o aviso "não substitui julgamento clínico"', () => {
+    expect(doc.feedback?.text).toContain('instrumento de rastreio/monitoramento')
+    expect(doc.feedback?.text).toContain('Não substitui julgamento clínico; decisão é do profissional.')
     expect(doc.feedback?.text).toContain('registradas')
   })
 
-  it('[ext-GP] marca os itens que devem aceitar branco (ROM-D2): 14 de 15 trials', () => {
-    const todos = doc.experiment.blocks.flatMap(b => b.trials as Array<{ tag?: string }>)
-    expect(todos).toHaveLength(15) // aceite + 9 itens + funcionalidade + 3 metas + confirmação
-    expect(todos.filter(t => t.tag?.includes('[ext-GP]'))).toHaveLength(14)
-    expect(todos.filter(t => !t.tag?.includes('[ext-GP]')).map(t => t.tag)).toEqual(['fechamento.fim'])
-  })
-
-  it('_notas grita os gaps (G1–G7) e declara instrumento+versão', () => {
-    expect(Object.keys(notas.GAPS)).toEqual([
-      'G1-aceite', 'G2-escala', 'G3-item-em-branco', 'G4-escore-e-brancos',
-      'G5-ordem-dos-itens', 'G6-saida-InstrumentoAplicado', 'G7-submissao',
-    ])
+  it('_notas: G1–G5 e G7 resolvidos; G6 parcial declarado', () => {
+    expect(notas['GAPS-pendentes']['G6-saida-InstrumentoAplicado']).toContain('PARCIAL')
+    for (const g of ['G1-aceite', 'G2-escala', 'G3-item-em-branco', 'G4-escore-e-brancos', 'G5-ordem-dos-itens', 'G7-submissao']) {
+      expect(notas['GAPS-resolvidos'][g]).toContain('RESOLVIDO')
+    }
     expect(notas.instrumento).toBe('PHQ-9 PT-BR · rascunho piloto')
     expect(notas['marca-ext-GP']).toContain('ROM-D2')
-    expect(notas.GAPS['G3-item-em-branco']).toContain('minLength 1')
-    expect(notas.GAPS['G4-escore-e-brancos']).toContain('soma dos 9 itens, 0–27')
-    expect(notas.GAPS['G6-saida-InstrumentoAplicado']).toContain('InstrumentoAplicado')
-    expect(notas.GAPS['G6-saida-InstrumentoAplicado']).toContain('data_hora com fuso')
+  })
+})
+
+describe('validação cruzada dos tipos novos (regressão dos gaps)', () => {
+  it('summaryScore para bloco inexistente reprova', () => {
+    const ruim = JSON.parse(JSON.stringify(raw)) as ExperimentDocument
+    ruim.experiment.summaryScore = { blockName: 'inexistente', label: 'x' }
+    expect(validateExperimentDocument(ruim).ok).toBe(false)
+  })
+
+  it('anchors com comprimento errado reprova', () => {
+    const ruim = JSON.parse(JSON.stringify(raw)) as ExperimentDocument
+    const phq9 = ruim.experiment.blocks.find(b => b.name === 'phq9') as { trials: Array<{ anchors: string[] }> }
+    phq9.trials[0]!.anchors = ['Nenhuma vez']
+    const v = validateExperimentDocument(ruim)
+    expect(v.ok).toBe(false)
+    expect(v.errors.join(' ')).toContain('anchors')
+  })
+
+  it('ingestão: value null sem itemRef reprova; com itemRef e exclusividade passa', () => {
+    const brancoSemRef = { schemaVersion: 1, sessionId: 's1', respondentClass: 'human', trialSeq: 0, blockName: 'phq9', response: { value: null }, timing: { rtSampleMs: 0, rtComparisonMs: 10, trialMs: 10 } }
+    expect(validateTrialResult(brancoSemRef).ok).toBe(false)
+    const branco = { ...brancoSemRef, itemRef: 'phq9.p01' }
+    const v = validateTrialResult(branco)
+    expect(v.ok).toBe(true)
+    const misto = { ...branco, response: { value: 2, text: 'não pode' } }
+    expect(validateTrialResult(misto).ok).toBe(false)
+    const respondido = { ...branco, response: { value: 2 } }
+    expect(validateTrialResult(respondido).ok).toBe(true)
   })
 })

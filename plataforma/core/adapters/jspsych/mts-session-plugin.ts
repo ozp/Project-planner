@@ -65,11 +65,22 @@ export class MtsSessionPlugin implements JsPsychPlugin<MtsSessionParams> {
         const ev: EngineEvent = engine.next()
         if (ev.kind === 'sessionEnd') {
           const reason = ev.reason
+          // [ext-GP] (G4) escore determinístico do questionário: soma das
+          // respostas numéricas do bloco nomeado + itens em branco (ROM-D2)
+          let scoreLine = ''
+          if (doc.experiment.summaryScore) {
+            const { blockName, label } = doc.experiment.summaryScore
+            const doBloco = batch.build().results.filter(r => r.blockName === blockName)
+            const valores = doBloco.map(r => r.response.value).filter((v): v is number => typeof v === 'number')
+            const brancos = doBloco.length - valores.length
+            const soma = valores.reduce((a, v) => a + v, 0)
+            scoreLine = `<p style="font-size:1.15rem">${label}: ${soma}${brancos > 0 ? ` · itens em branco: ${brancos}` : ''}</p>`
+          }
           // tela final (AD-9 endTextRef) + encerra
           const endRef = doc.experiment.endTextRef
           stage.innerHTML = endRef
-            ? `<div>${img(endRef, 320)}</div>`
-            : `<p style="font-size:1.4rem">${doc.feedback?.text ?? 'Sessão concluída.'}</p>`
+            ? `<div>${img(endRef, 320)}</div>${scoreLine}`
+            : `<p style="font-size:1.4rem">${doc.feedback?.text ?? 'Sessão concluída.'}</p>${scoreLine}`
           onFinish?.(batch, reason)
           this.jsPsych.finishTrial({ session_summary: { reason, trials: batch.size } })
           return
@@ -83,12 +94,112 @@ export class MtsSessionPlugin implements JsPsychPlugin<MtsSessionParams> {
           await clickOn(stage.querySelector<HTMLElement>('#mts-go')!)
           continue
         }
+        if (ev.kind === 'acceptScreen') {
+          // [ext-GP] (G2) aceite de dois botões: prosseguir avança; sair encerra
+          // a sessão como abandono — sem gravação completa (ROM-D2/LGPD)
+          stage.innerHTML = `
+            <div style="max-width:640px;text-align:center;font-size:1.15rem;line-height:1.6">
+              ${ev.instructionRef ? img(ev.instructionRef, 260) : (ev.instructionText ?? '')}
+              <p style="display:flex;gap:16px;justify-content:center;margin-top:16px">
+                <button id="accept-go" style="font-size:1.1rem;padding:.6rem 1.6rem">${ev.acceptLabel ?? 'Prosseguir'}</button>
+                <button id="accept-out" style="font-size:1.1rem;padding:.6rem 1.6rem">${ev.declineLabel ?? 'Sair'}</button>
+              </p>
+            </div>`
+          const fim = await new Promise<'go' | 'out'>(resolve => {
+            stage.querySelector<HTMLElement>('#accept-go')!.addEventListener('click', () => resolve('go'), { once: true })
+            stage.querySelector<HTMLElement>('#accept-out')!.addEventListener('click', () => resolve('out'), { once: true })
+          })
+          if (fim === 'out') {
+            engine.abandon()
+            onFinish?.(batch, 'abandoned')
+            this.jsPsych.finishTrial({ session_summary: { reason: 'abandoned', trials: batch.size } })
+            return
+          }
+          engine.accept()
+          continue
+        }
+        if (ev.kind === 'scaleTrial') {
+          // [ext-GP] (G1) item de escala: stem + escada min–max com âncoras
+          // (modo foco com âncora por linha × modo compacta segmentado).
+          // allowBlank: botão habilitado desde o início — null grava branco
+          // (ROM-D2, decisão da calibração). itemRef = tag do documento (G5).
+          const p = ev.presentation
+          const t0 = performance.now()
+          const t = p.trial
+          const compacta = t.compacta === true
+          const valores: number[] = []
+          for (let v = t.min; v <= t.max; v++) valores.push(v)
+          const anchorDe = (v: number): string => t.anchors?.[v - t.min] ?? ''
+          const radios = valores.map(v => {
+            const a = anchorDe(v)
+            return `<label style="display:flex;align-items:baseline;gap:.6rem;padding:.45rem .6rem;cursor:pointer">
+              <input type="radio" name="escala-resp" value="${v}" style="transform:scale(1.2)">
+              <span style="color:#9aa0a6;min-width:1.6rem">${v}</span><span>${a}</span>
+            </label>`
+          }).join('')
+          const escada = valores.map(v => {
+            const a = anchorDe(v)
+            return `<button type="button" data-valor="${v}" title="${a}" style="flex:1;padding:.55rem 0;border:1px solid #2a2d31;border-radius:8px;font-size:1.05rem;cursor:pointer">${v}</button>`
+          }).join('')
+          const extremos = compacta && t.anchors
+            ? `<div style="display:flex;justify-content:space-between;font-size:.85rem;color:#9aa0a6;margin-top:6px"><span>${t.min} — ${anchorDe(t.min)}</span><span>${t.max} — ${anchorDe(t.max)}</span></div>`
+            : ''
+          stage.innerHTML = `
+            <div style="max-width:680px;padding:24px;text-align:left">
+              <p id="escala-stem" style="font-size:1.35rem;line-height:1.5;margin:8px 0 14px">${t.stem}</p>
+              ${compacta
+                ? `<div id="escala-seg" style="display:flex;gap:.4rem">${escada}</div>${extremos}`
+                : `<div id="escala-lista" style="display:grid;gap:.25rem">${radios}</div>`}
+              <p><button id="escala-go" ${t.allowBlank ? '' : 'disabled'} style="font-size:1.1rem;padding:.6rem 2rem;margin-top:12px">Continuar</button></p>
+            </div>`
+          const go = stage.querySelector<HTMLButtonElement>('#escala-go')!
+          let selecionado: number | null = null
+          if (compacta) {
+            for (const b of stage.querySelectorAll<HTMLButtonElement>('#escala-seg button')) {
+              b.addEventListener('click', () => {
+                selecionado = Number(b.dataset.valor)
+                for (const x of stage.querySelectorAll<HTMLButtonElement>('#escala-seg button')) x.classList.remove('sel')
+                b.classList.add('sel')
+                b.style.borderColor = '#7ce05c'; b.style.background = '#16341f'
+                if (!t.allowBlank) go.disabled = false
+              }, { once: true })
+            }
+          } else {
+            for (const r of stage.querySelectorAll<HTMLInputElement>('input[name="escala-resp"]')) {
+              r.addEventListener('change', () => {
+                selecionado = Number(r.value)
+                if (!t.allowBlank) go.disabled = false
+              }, { once: true })
+            }
+          }
+          await new Promise<void>(resolve => {
+            go.addEventListener('click', () => resolve(), { once: true })
+          })
+          const fim = performance.now()
+          engine.respondValue(selecionado)
+          batch.add({
+            schemaVersion: 1,
+            sessionId,
+            respondentClass: 'human',
+            trialSeq: p.trialSeq,
+            blockName: p.blockName,
+            itemRef: t.tag,
+            response: { value: selecionado },
+            timing: { rtSampleMs: 0, rtComparisonMs: fim - t0, trialMs: fim - t0 },
+          })
+          stage.innerHTML = ''
+          await wait(doc.experiment.itiSeconds * 1000)
+          continue
+        }
         if (ev.kind === 'textTrial') {
           // Resposta livre (projetivos — SCT/manchas): stem (+ mancha ASCII em
           // monospace) + textarea; botão liberado só com resposta não vazia
-          // (contrato: response.text minLength 1 — lote nunca nasce inválido)
+          // (contrato: response.text minLength 1 — lote nunca nasce inválido).
+          // [ext-GP] allowBlank (ROM-D2): botão habilitado desde o início —
+          // sem texto grava response {} + itemRef (o branco é dado, não omissão).
           const p = ev.presentation
           const t0 = performance.now()
+          const allowBlank = p.trial.allowBlank === true
           const blot = p.trial.visualText
             ? `<pre style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;line-height:1.15;margin:16px 0;display:inline-block;text-align:left">${p.trial.visualText}</pre><br>`
             : ''
@@ -97,11 +208,11 @@ export class MtsSessionPlugin implements JsPsychPlugin<MtsSessionParams> {
               ${blot}
               <p id="sct-stem" style="font-size:1.6rem;margin:18px 0">${p.trial.stem} …</p>
               <textarea id="sct-resp" rows="3" style="width:100%;font-size:1.1rem;padding:10px;box-sizing:border-box" placeholder="Escreva aqui o que primeiro vier à mente…"></textarea>
-              <p><button id="sct-go" disabled style="font-size:1.1rem;padding:.6rem 2rem;margin-top:12px">Continuar</button></p>
+              <p><button id="sct-go" ${allowBlank ? '' : 'disabled'} style="font-size:1.1rem;padding:.6rem 2rem;margin-top:12px">Continuar</button></p>
             </div>`
           const ta = stage.querySelector<HTMLTextAreaElement>('#sct-resp')!
           const go = stage.querySelector<HTMLButtonElement>('#sct-go')!
-          ta.addEventListener('input', () => { go.disabled = ta.value.trim().length === 0 })
+          if (!allowBlank) ta.addEventListener('input', () => { go.disabled = ta.value.trim().length === 0 })
           const texto = await new Promise<string>(resolve => {
             go.addEventListener('click', () => resolve(ta.value.trim()), { once: true })
           })
@@ -113,7 +224,8 @@ export class MtsSessionPlugin implements JsPsychPlugin<MtsSessionParams> {
             respondentClass: 'human',
             trialSeq: p.trialSeq,
             blockName: p.blockName,
-            response: { text: texto },
+            itemRef: p.trial.tag,
+            response: allowBlank && texto.length === 0 ? {} : { text: texto },
             timing: { rtSampleMs: 0, rtComparisonMs: fim - t0, trialMs: fim - t0 },
           })
           stage.innerHTML = ''

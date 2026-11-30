@@ -114,9 +114,65 @@ const textBlockSchema = {
           stem: { type: 'string', minLength: 1, maxLength: 500 },
           visualText: { type: 'string', minLength: 1, maxLength: 2000 },
           tag: { type: 'string', minLength: 1, maxLength: 64 },
+          // [ext-GP] (G3 — item em branco, ROM-D2): permite avançar sem responder
+          allowBlank: { type: 'boolean' },
         },
       },
     },
+  },
+}
+
+// [ext-GP] Bloco de escala numérica (G1 — questionário): itens min–max com
+// âncoras; ordem fixa do documento (ordem é semântica); SEM criterion/repetição
+const scaleBlockSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['name', 'display', 'trials'],
+  properties: {
+    ...blockCommon,
+    display: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind'],
+      properties: { kind: { const: 'SCALE' } },
+    },
+    trials: {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['stem', 'min', 'max'],
+        properties: {
+          stem: { type: 'string', minLength: 1, maxLength: 500 },
+          min: { type: 'integer' },
+          max: { type: 'integer' },
+          anchors: { type: 'array', items: { type: 'string', maxLength: 200 } },
+          tag: { type: 'string', minLength: 1, maxLength: 64 },
+          allowBlank: { type: 'boolean' },
+          compacta: { type: 'boolean' },
+        },
+      },
+    },
+  },
+}
+
+// [ext-GP] Bloco de aceite (G2): instrução + dois botões (prosseguir × sair);
+// sem trials — a tela é a decisão em si
+const acceptBlockSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['name', 'display'],
+  properties: {
+    ...blockCommon,
+    display: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind'],
+      properties: { kind: { const: 'ACCEPT' } },
+    },
+    acceptLabel: { type: 'string', minLength: 1, maxLength: 100 },
+    declineLabel: { type: 'string', minLength: 1, maxLength: 100 },
   },
 }
 
@@ -138,6 +194,9 @@ const experimentJsonSchema = {
       required: ['text'],
       properties: { text: { type: 'string', minLength: 1, maxLength: 5000 } },
     },
+    // [ext-GP] Metadados do autor do documento (gaps declarados, fonte do
+    // instrumento) — ignorados pelo motor, validados quanto ao conteúdo ativo
+    _notas: { type: 'object' },
     experiment: {
       type: 'object',
       additionalProperties: false,
@@ -151,8 +210,22 @@ const experimentJsonSchema = {
         blocks: {
           type: 'array',
           minItems: 1,
-          items: { oneOf: [choiceBlockSchema, textBlockSchema] },
+          items: { oneOf: [choiceBlockSchema, textBlockSchema, scaleBlockSchema, acceptBlockSchema] },
         },
+        // [ext-GP] (G4 — escore do questionário): soma determinística das
+        // respostas numéricas do bloco nomeado, exibida no fechamento
+        summaryScore: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['blockName', 'label'],
+          properties: {
+            blockName: { type: 'string', minLength: 1, maxLength: 100 },
+            label: { type: 'string', minLength: 1, maxLength: 200 },
+          },
+        },
+        // [ext-GP] Pipeline do participante: 'research' (padrão ausente) ou
+        // 'form' (formulário no celular — sem gate de tela/demografia/fullscreen)
+        participantPipeline: { enum: ['research', 'form'] },
       },
     },
   },
@@ -177,6 +250,14 @@ export interface ValidationResult {
   errors: string[]
 }
 
+/** Achata strings aninhadas (objetos/arrays de _notas) para o varredura AD-10. */
+function flattenStrings(value: unknown, path = ''): Array<[string, string]> {
+  if (typeof value === 'string') return [[path, value]]
+  if (Array.isArray(value)) return value.flatMap((v, i) => flattenStrings(v, `${path}[${i}]`))
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => flattenStrings(v, `${path}.${k}`))
+  return []
+}
+
 /** Regras semânticas que o JSON Schema não expressa (cross-field).
  *  Só roda pós-ajv: o input já tem o shape de ExperimentDocument. */
 function semanticRules(doc: ExperimentDocument, errors: string[]): void {
@@ -187,6 +268,20 @@ function semanticRules(doc: ExperimentDocument, errors: string[]): void {
   blocks.forEach((block, bi) => {
     const at = `experiment.blocks[${bi}]`
     if (block.display.kind === 'TEXT') return // resposta livre: sem critério/acerto — sem regras de escolha
+    if (block.display.kind === 'SCALE') {
+      // [ext-GP] questionário: ordem fixa, uma passagem — regras de escala
+      block.trials.forEach((trial, ti) => {
+        const t = `${at}.trials[${ti}]`
+        if (trial.min >= trial.max) {
+          errors.push(`${t}.min: ${trial.min} deve ser < max (${trial.max})`)
+        }
+        if (trial.anchors && trial.anchors.length !== trial.max - trial.min + 1) {
+          errors.push(`${t}.anchors: ${trial.anchors.length} entradas para ${trial.max - trial.min + 1} valores (${trial.min}–${trial.max})`)
+        }
+      })
+      return
+    }
+    if (block.display.kind === 'ACCEPT') return // a tela é a decisão em si — sem tentativas
     if (block.criterion > block.trials.length) {
       errors.push(`${at}.criterion: ${block.criterion} > tentativas do bloco (${block.trials.length})`)
     }
@@ -206,6 +301,15 @@ function semanticRules(doc: ExperimentDocument, errors: string[]): void {
       }
     })
   })
+  // [ext-GP] summaryScore: o bloco nomeado deve existir e ser de escala
+  if (doc.experiment.summaryScore) {
+    const alvo = blocks.find(b => b.name === doc.experiment.summaryScore!.blockName)
+    if (!alvo) {
+      errors.push(`experiment.summaryScore.blockName: bloco "${doc.experiment.summaryScore.blockName}" não existe`)
+    } else if (alvo.display.kind !== 'SCALE') {
+      errors.push(`experiment.summaryScore.blockName: "${doc.experiment.summaryScore.blockName}" é ${alvo.display.kind} — escore só se aplica a bloco SCALE`)
+    }
+  }
 }
 
 export function validateExperimentDocument(input: unknown): ValidationResult {
@@ -219,6 +323,13 @@ export function validateExperimentDocument(input: unknown): ValidationResult {
   assertNoActiveContent('title', doc.title, errors)
   assertNoActiveContent('description', doc.description, errors)
   if (doc.feedback) assertNoActiveContent('feedback.text', doc.feedback.text, errors)
+  // [ext-GP] metadados do autor (_notas): valores textuais também passam pelo
+  // varredura AD-10 (sem conteúdo ativo/URL externa nem nos gaps declarados)
+  if (doc._notas) {
+    for (const [k, v] of Object.entries(doc._notas)) {
+      for (const [sk, sv] of flattenStrings(v)) assertNoActiveContent(`_notas.${k}${sk}`, sv, errors)
+    }
+  }
   doc.experiment.blocks.forEach((block, bi) => {
     if (block.instructionText) assertNoActiveContent(`experiment.blocks[${bi}].instructionText`, block.instructionText, errors)
     if (block.display.kind === 'TEXT') {
@@ -226,6 +337,18 @@ export function validateExperimentDocument(input: unknown): ValidationResult {
         assertNoActiveContent(`experiment.blocks[${bi}].trials[${ti}].stem`, t.stem, errors)
         if (t.visualText) assertNoActiveContent(`experiment.blocks[${bi}].trials[${ti}].visualText`, t.visualText, errors)
       })
+      return
+    }
+    if (block.display.kind === 'SCALE') {
+      block.trials.forEach((t, ti) => {
+        assertNoActiveContent(`experiment.blocks[${bi}].trials[${ti}].stem`, t.stem, errors)
+        if (t.anchors) assertNoActiveContent(`experiment.blocks[${bi}].trials[${ti}].anchors`, t.anchors.join('\n'), errors)
+      })
+      return
+    }
+    if (block.display.kind === 'ACCEPT') {
+      if (block.acceptLabel) assertNoActiveContent(`experiment.blocks[${bi}].acceptLabel`, block.acceptLabel, errors)
+      if (block.declineLabel) assertNoActiveContent(`experiment.blocks[${bi}].declineLabel`, block.declineLabel, errors)
       return
     }
     block.trials.forEach((t, ti) => {

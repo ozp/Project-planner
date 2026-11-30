@@ -43,8 +43,34 @@ export interface TextTrial {
   /** Estímulo visual text-native (mancha ASCII) — o adapter renderiza monospace. */
   visualText?: string
   /** Metadado de análise (grupo/domínio/registro/condição do stem) — nunca
-   *  renderizado ao respondente; o replay o devolve no trial (F5 v3). */
+   *  renderizado ao respondente; o replay o devolve no trial (F5 v3) e,
+   *  desde [ext-GP], no TrialResult.itemRef (G5 — identificação do item). */
   tag?: string
+  /** [ext-GP] (G3 — item em branco, ROM-D2): permite avançar sem responder —
+   *  a resposta grava texto ausente/null; sem a marca, o adapter exige texto. */
+  allowBlank?: boolean
+}
+
+/** Tentativa de escala numérica [ext-GP] (G1): enunciado + min/max com âncoras.
+ *  A resposta vai em `response.value` do TrialResult como número inteiro. */
+export interface ScaleTrial {
+  /** Enunciado do item. */
+  stem: string
+  /** Extremo inferior da escala (inclusive). */
+  min: number
+  /** Extremo superior da escala (inclusive; min < max). */
+  max: number
+  /** Âncora por valor (índice 0 = min): string vazia/ausente = valor sem âncora;
+   *  só os extremos = modo compacta exibe os rótulos sob a escada. */
+  anchors?: string[]
+  /** Metadado de análise — devolvido no TrialResult.itemRef (G5). */
+  tag?: string
+  /** [ext-GP] (G3 — item em branco, ROM-D2): permite avançar sem responder —
+   *  a resposta grava value null; sem a marca, o adapter exige valor. */
+  allowBlank?: boolean
+  /** Render compacto (escada de números; extremos visíveis quando só eles
+   *  ancoram) — default: lista focada com âncora por valor. */
+  compacta?: boolean
 }
 
 export type DisplayProtocol =
@@ -64,6 +90,14 @@ export type DisplayProtocol =
   // tentativas é semântica: o documento autora a sequência e o motor NÃO
   // embaralha blocos NBACK. Comparativos = ações [match, não-match] (GNG)
   | { kind: 'NBACK'; stimulusMs: number; responseWindowMs: number }
+  // [ext-GP] Tela de escala numérica (G1 — questionário): um item por tela
+  // (EscalaAncoras). ORDEM é semântica (ordem do documento — precedência
+  // NBACK): questionário não embaralha itens. Uma passagem, sem mastery.
+  | { kind: 'SCALE' }
+  // [ext-GP] Tela de aceite (G2): instrução + dois botões (prosseguir × sair).
+  // Sair encerra a sessão SEM gravação completa (sessionEnd reason 'abandoned').
+  // Sem trials — a tela é a decisão em si.
+  | { kind: 'ACCEPT' }
 
 export interface Block {
   name: string
@@ -88,8 +122,32 @@ export interface TextBlock {
   trials: TextTrial[]
 }
 
-/** Documento pode misturar blocos de escolha e de resposta livre. */
-export type AnyBlock = Block | TextBlock
+/** [ext-GP] Bloco de escala numérica (G1): itens min–max com âncoras, SEM
+ *  critério e SEM repetições; ordem fixa do documento (ordem é semântica —
+ *  precedência NBACK). Resposta inteira em `response.value`. */
+export interface ScaleBlock {
+  name: string
+  instructionText?: string
+  instructionRef?: StimulusRef
+  display: { kind: 'SCALE' }
+  trials: ScaleTrial[]
+}
+
+/** [ext-GP] Bloco de aceite (G2): instrução + dois botões (prosseguir × sair).
+ *  Sem trials — prosseguir avança; sair termina a sessão como abandono. */
+export interface AcceptBlock {
+  name: string
+  instructionText?: string
+  instructionRef?: StimulusRef
+  display: { kind: 'ACCEPT' }
+  /** Rótulo do botão prosseguir (default: 'Prosseguir'). */
+  acceptLabel?: string
+  /** Rótulo do botão sair (default: 'Sair'). */
+  declineLabel?: string
+}
+
+/** Documento pode misturar blocos de escolha, resposta livre, escala e aceite. */
+export type AnyBlock = Block | TextBlock | ScaleBlock | AcceptBlock
 
 export interface ExperimentConfig {
   screenColor?: [number, number, number]
@@ -100,6 +158,15 @@ export interface ExperimentConfig {
   /** Tela final da sessão (end_text do PyMTS) — asset interno. */
   endTextRef?: StimulusRef
   blocks: AnyBlock[]
+  /** [ext-GP] (G4 — escore do questionário): soma as respostas numéricas do
+   *  bloco nomeado e exibe no fechamento (ex.: PHQ-9 = soma dos 9 itens).
+   *  Determinístico — o motor soma, nunca interpreta. */
+  summaryScore?: { blockName: string; label: string }
+  /** [ext-GP] Pipeline do participante (run/[doc]): 'research' = gate de
+   *  dispositivo + demografia + fullscreen + preload (padrão F5);
+   *  'form' = só a sessão (formulário no celular, sem assets). Default:
+   *  'research' — ausente mantém o comportamento de hoje. */
+  participantPipeline?: 'research' | 'form'
 }
 
 /** Feedback descritivo/educativo ao participante — NUNCA diagnóstico (NFR7). */
@@ -115,6 +182,9 @@ export interface ExperimentDocument {
   description: string
   language: string
   feedback?: Feedback
+  /** [ext-GP] Metadados do autor (gaps declarados, fonte do instrumento) —
+   *  ignorados pelo motor; validados quanto ao conteúdo ativo (AD-10). */
+  _notas?: Record<string, unknown>
   experiment: ExperimentConfig
 }
 
@@ -152,12 +222,16 @@ export interface TrialResult {
   /** Sequência da tentativa dentro da sessão (ordenador canônico). */
   trialSeq: number
   blockName: string
+  /** [ext-GP] (G5 — identificação do item): o `tag` do stem/escala do documento
+   *  imutável, devolvido no resultado (projetivos, questionários). */
+  itemRef?: string
   /** Hashes das refs apresentadas — não URLs (reprodutibilidade do estímulo).
    *  Obrigatório em tentativas de escolha (selectedRef); tentativas de
    *  resposta livre não têm refs — o estímulo é texto do documento imutável. */
   stimulusHashes?: { sample: StimulusRef[]; comparisons: StimulusRef[] }
-  /** MTS: selectedRef; projetivos (F5): texto livre. */
-  response: { selectedRef?: StimulusRef; text?: string }
+  /** MTS: selectedRef; projetivos (F5): texto livre; questionário [ext-GP]:
+   *  valor numérico da escala (null = item em branco permitido, ROM-D2). */
+  response: { selectedRef?: StimulusRef; text?: string; value?: number | null }
   correct?: boolean
   /** Obrigatório e completo se human; proibido se synthetic. */
   timing?: HumanTiming

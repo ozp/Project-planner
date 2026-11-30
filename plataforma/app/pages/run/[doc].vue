@@ -102,6 +102,34 @@ async function acceptAndRun() {
     phase.value = 'running'
     const jsPsych = initJsPsych({ display_element: 'jspsych-target', on_finish: () => { phase.value = 'done' } })
     const engine = new MtsEngine(pkg.document, 42)
+    const sessao = {
+      engine,
+      document: pkg.document,
+      sessionId: session.sessionId,
+      assetBase: '/stimuli/',
+      resolveAsset: (ref: string) => assetMap.get(ref) ?? `/stimuli/${ref}`,
+      onFinish: async (batch: BatchBuilder, reason: string) => {
+        summary.value = `Motivo: ${reason} · ${batch.size} tentativas registradas`
+        const r = await fetch(`/api/sessions/${session.sessionId}/results`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${session.uploadToken}` },
+          body: JSON.stringify(batch.build()),
+        })
+        const body = await r.json().catch(() => ({}))
+        sendResult.value = r.ok
+          ? `Batch ${body.status} — ${body.accepted} resultados aceitos`
+          : `Erro ${r.status}: ${body.statusMessage ?? 'rejeitado'}`
+      },
+    }
+
+    // [ext-GP] pipeline por tipo de documento (participantPipeline): 'form'
+    // (questionário) roda SÓ a sessão — sem gate de tela de computador, sem
+    // demografia, sem fullscreen e sem preload (celular, zero assets);
+    // 'research' (default ausente) mantém a pipeline da pesquisa F5 intacta.
+    if (pkg.document.experiment.participantPipeline === 'form') {
+      jsPsych.run([{ type: MtsSessionPlugin, ...sessao }])
+      return
+    }
 
     // pipeline (docs/research/2026-10-03-plugins-jspsych §4):
     // gate de dispositivo → demografia (classe protegida, POST próprio) →
@@ -138,26 +166,7 @@ async function acceptAndRun() {
         continue_after_error: false,
         show_detailed_errors: true,
       },
-      {
-        type: MtsSessionPlugin,
-        engine,
-        document: pkg.document,
-        sessionId: session.sessionId,
-        assetBase: '/stimuli/',
-        resolveAsset: (ref: string) => assetMap.get(ref) ?? `/stimuli/${ref}`,
-        onFinish: async (batch: BatchBuilder, reason: string) => {
-          summary.value = `Motivo: ${reason} · ${batch.size} tentativas registradas`
-          const r = await fetch(`/api/sessions/${session.sessionId}/results`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', authorization: `Bearer ${session.uploadToken}` },
-            body: JSON.stringify(batch.build()),
-          })
-          const body = await r.json().catch(() => ({}))
-          sendResult.value = r.ok
-            ? `Batch ${body.status} — ${body.accepted} resultados aceitos`
-            : `Erro ${r.status}: ${body.statusMessage ?? 'rejeitado'}`
-        },
-      },
+      { type: MtsSessionPlugin, ...sessao },
     ])
   } catch (e) {
     message.value = String(e)

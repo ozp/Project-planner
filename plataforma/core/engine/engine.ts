@@ -2,7 +2,9 @@
 // Executa blocos com critério de mastery, repetições e re-embaralhamento com
 // seed registrada. Adapters apenas renderizam estímulos (EngineEvent) e
 // devolvem a resposta do respondente (respond). Sem HTTP, DOM, clock ou LLM.
-import type { DisplayProtocol, ExperimentDocument, StimulusRef, TextTrial, Trial } from '../schema'
+// [ext-GP] Blocos SCALE (questionário — ordem fixa, uma passagem, allowBlank)
+// e ACCEPT (aceite de dois botões; sair = abandono sem gravação completa).
+import type { DisplayProtocol, ExperimentDocument, ScaleTrial, StimulusRef, TextTrial, Trial } from '../schema'
 import { mulberry32, shuffled } from './prng'
 
 export interface PresentedTrial {
@@ -26,24 +28,36 @@ export interface PresentedTextTrial {
   blockName: string
 }
 
+/** [ext-GP] (G1 — questionário): item de escala apresentado na ordem fixa do documento. */
+export interface PresentedScaleTrial {
+  trial: Readonly<ScaleTrial>
+  display: { kind: 'SCALE' }
+  trialSeq: number
+  blockName: string
+}
+
 export type EngineEvent =
   | { kind: 'blockStart'; blockName: string; repetition: number }
   | { kind: 'instruction'; blockName: string; instructionText?: string; instructionRef?: string }
   | { kind: 'trial'; presentation: PresentedTrial }
   | { kind: 'textTrial'; presentation: PresentedTextTrial }
+  | { kind: 'scaleTrial'; presentation: PresentedScaleTrial }
+  | { kind: 'acceptScreen'; blockName: string; instructionText?: string; instructionRef?: string; acceptLabel?: string; declineLabel?: string }
   | { kind: 'blockEnd'; blockName: string; passed: boolean; correct: number; total: number; repetition: number }
-  | { kind: 'sessionEnd'; reason: 'completed' | 'maxRepetitions' }
+  | { kind: 'sessionEnd'; reason: 'completed' | 'maxRepetitions' | 'abandoned' }
 
 /**
  * Máquina de estados do experimento.
  *
  * Uso: `next()` entrega o próximo evento de apresentação; quando o evento é
  * `trial`, o adapter coleta a resposta e devolve via `respond(selectedRef)`;
- * quando é `textTrial` (projetivos), devolve via `respondText(texto)`.
- * `respond`/`respondText` só são válidos sobre a tentativa pendente do tipo
- * correspondente; `next` só avança quando não há tentativa pendente. Eventos
- * `blockEnd`/`sessionEnd` são terminais de passo — `next()` após `sessionEnd`
- * lança (a sessão acabou).
+ * quando é `textTrial` (projetivos), devolve via `respondText(texto)`; quando
+ * é `scaleTrial` [ext-GP], devolve via `respondValue(valor|null)`; quando é
+ * `acceptScreen` [ext-GP], devolve via `accept()` — ou encerra com `abandon()`.
+ * `respond`/`respondText`/`respondValue` só são válidos sobre a tentativa
+ * pendente do tipo correspondente; `next` só avança quando não há tentativa
+ * pendente. Eventos `blockEnd`/`sessionEnd` são terminais de passo — `next()`
+ * após `sessionEnd` lança (a sessão acabou).
  */
 export class MtsEngine {
   readonly seed: number
@@ -55,8 +69,13 @@ export class MtsEngine {
   private repetition = 1
   private blockCorrect = 0
   private blockTotal = 0
-  private queue: readonly (Trial | TextTrial)[] = [] // linhas da passagem atual (embaralhadas)
-  private pending: { kind: 'choice'; trial: Readonly<Trial> } | { kind: 'text'; trial: Readonly<TextTrial> } | null = null
+  private queue: readonly (Trial | TextTrial | ScaleTrial)[] = [] // linhas da passagem atual (embaralhadas)
+  private pending:
+    | { kind: 'choice'; trial: Readonly<Trial> }
+    | { kind: 'text'; trial: Readonly<TextTrial> }
+    | { kind: 'scale'; trial: Readonly<ScaleTrial> }
+    | { kind: 'accept'; blockName: string }
+    | null = null
   private trialSeq = -1
   private lastEvent: EngineEvent['kind'] | null = null
   private finished = false
@@ -102,11 +121,14 @@ export class MtsEngine {
     const block = this.doc.experiment.blocks[this.blockIndex]!
 
     if (this.lastEvent === null || this.lastEvent === 'blockEnd') {
-      // início de passagem do bloco: (re)embaralha as linhas — EXCETO NBACK:
-      // a ordem é semântica (alvo = estímulo igual ao de n posições antes);
-      // o documento autora a sequência e a seed não pode destruí-la.
-      // Blocos TEXT embaralham: reduz efeito de ordem dos stems, reproduzível pela seed.
-      this.queue = block.display.kind === 'NBACK' ? block.trials : shuffled(block.trials, this.rand)
+      // início de passagem do bloco: (re)embaralha as linhas — EXCETO NBACK
+      // (ordem é semântica: alvo = estímulo igual ao de n posições antes) e
+      // EXCETO SCALE [ext-GP] (a ordem do questionário é semântica — mesmo
+      // princípio) e ACCEPT [ext-GP] (sem tentativas). Blocos TEXT embaralham:
+      // reduz efeito de ordem dos stems, reproduzível pela seed.
+      if (block.display.kind === 'ACCEPT') this.queue = []
+      else if (block.display.kind === 'NBACK' || block.display.kind === 'SCALE') this.queue = block.trials
+      else this.queue = shuffled(block.trials, this.rand)
       this.blockCorrect = 0
       this.blockTotal = 0
       this.lastEvent = 'blockStart'
@@ -123,9 +145,38 @@ export class MtsEngine {
       }
     }
 
+    // [ext-GP] (G2) ACCEPT: a tela é a decisão em si — prosseguir (accept())
+    // encerra a passagem; sair (abandon()) termina a sessão como abandono
+    if (block.display.kind === 'ACCEPT' && this.lastEvent !== 'acceptScreen') {
+      this.pending = { kind: 'accept', blockName: block.name }
+      this.lastEvent = 'acceptScreen'
+      return {
+        kind: 'acceptScreen',
+        blockName: block.name,
+        instructionText: block.instructionText,
+        instructionRef: block.instructionRef,
+        acceptLabel: block.acceptLabel,
+        declineLabel: block.declineLabel,
+      }
+    }
+
     const nextTrial = this.queue[this.blockTotal]
     if (nextTrial) {
       this.trialSeq += 1
+      if ('min' in nextTrial) {
+        // [ext-GP] (G1) item de escala — ordem fixa, uma passagem
+        this.pending = { kind: 'scale', trial: nextTrial }
+        this.lastEvent = 'scaleTrial'
+        return {
+          kind: 'scaleTrial',
+          presentation: {
+            trial: nextTrial,
+            display: { kind: 'SCALE' },
+            trialSeq: this.trialSeq,
+            blockName: block.name,
+          },
+        }
+      }
       if ('stem' in nextTrial) {
         this.pending = { kind: 'text', trial: nextTrial }
         this.lastEvent = 'textTrial'
@@ -162,8 +213,10 @@ export class MtsEngine {
     this.lastEvent = 'blockEnd'
     const lastBlock = this.blockIndex === this.doc.experiment.blocks.length - 1
     // bloco TEXT não pontua acertos nem repete: análise de conteúdo, não mastery
-    const passed = block.display.kind === 'TEXT' || this.blockCorrect >= block.criterion
-    this.afterBlockEnd = block.display.kind === 'TEXT'
+    // [ext-GP] SCALE/ACCEPT idem — questionário e aceite são uma passagem
+    const onePass = block.display.kind === 'TEXT' || block.display.kind === 'SCALE' || block.display.kind === 'ACCEPT'
+    const passed = onePass || this.blockCorrect >= block.criterion
+    this.afterBlockEnd = onePass
       ? (lastBlock ? 'finish-done' : 'advance')
       : passed
         ? (lastBlock ? 'finish-done' : 'advance')
@@ -196,6 +249,38 @@ export class MtsEngine {
     if (!trial) throw new Error('engine: respondText() sem trial pendente')
     if (trial.kind !== 'text') throw new Error('engine: respondText() sobre tentativa de escolha — use respond()')
     this.blockTotal += 1
+    this.pending = null
+  }
+
+  /** [ext-GP] (G1/G3) Registra a resposta numérica do questionário — null só
+   *  com allowBlank (ROM-D2); valor precisa ser inteiro dentro da escala. */
+  respondValue(value: number | null): void {
+    const trial = this.pending
+    if (!trial) throw new Error('engine: respondValue() sem trial pendente')
+    if (trial.kind !== 'scale') throw new Error('engine: respondValue() sobre tentativa não-escala — use respond()/respondText()')
+    if (value === null) {
+      if (!trial.trial.allowBlank) throw new Error(`engine: item "${trial.trial.stem}" sem allowBlank exige valor — null proibido`)
+    } else {
+      if (!Number.isInteger(value) || value < trial.trial.min || value > trial.trial.max) {
+        throw new Error(`engine: valor ${value} fora da escala ${trial.trial.min}–${trial.trial.max} (inteiro)`)
+      }
+    }
+    this.blockTotal += 1
+    this.pending = null
+  }
+
+  /** [ext-GP] (G2) Registra o aceite — o próximo next() encerra a passagem do bloco. */
+  accept(): void {
+    const pending = this.pending
+    if (!pending) throw new Error('engine: accept() sem acceptScreen pendente')
+    if (pending.kind !== 'accept') throw new Error('engine: accept() sobre pendente de outro tipo')
+    this.pending = null
+  }
+
+  /** [ext-GP] (G2) Sair no aceite: encerra a sessão como abandono (reason
+   *  'abandoned'). O adapter chama onFinish com esse reason — next() lança. */
+  abandon(): void {
+    this.finished = true
     this.pending = null
   }
 }
