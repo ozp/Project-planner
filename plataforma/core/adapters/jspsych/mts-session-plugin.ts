@@ -127,7 +127,7 @@ export class MtsSessionPlugin implements JsPsychPlugin<MtsSessionParams> {
           const t = p.trial
           const multi = t.multi === true
           const entrada = multi ? 'input[type="checkbox"]' : 'input[type="radio"]'
-          const itens = t.options.map((o, i) => `<label style="display:flex;align-items:baseline;gap:.6rem;padding:.45rem .6rem;cursor:pointer">
+          const itens = t.options.map(o => `<label style="display:flex;align-items:baseline;gap:.6rem;padding:.45rem .6rem;cursor:pointer">
             <input type="${multi ? 'checkbox' : 'radio'}" name="choose-resp" value="${o}" style="transform:scale(1.2)">
             <span>${o}</span>
           </label>`).join('')
