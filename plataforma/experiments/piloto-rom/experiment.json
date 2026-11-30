@@ -26,7 +26,7 @@
         "display": {
           "kind": "ACCEPT"
         },
-        "instructionText": "Este é um formulário de EXEMPLO para calibrar um produto de clínica psicológica.\nResponda com dados fictícios — nada aqui identifica você.\nAVISO: Este questionário é um instrumento de rastreio/monitoramento. Não é teste psicológico nem diagnóstico.",
+        "instructionText": "Este é um formulário de EXEMPLO para calibrar um produto de clínica psicológica.\nResponda com dados fictícios — nada aqui identifica você.\n\nContexto — trabalhamos em duas frentes:\n1. Experimentos psicológicos com IA, em que a própria IA é o objeto de análise, e usamos juízes para calibrar as avaliações.\n2. Metodologias de avaliação de serviços psicológicos (este formulário) — também precisamos de juízes.\nSua participação não é uma pesquisa: você fornece referência de especialista — um validador ou um parâmetro.\n\nAVISO: Este questionário é um instrumento de rastreio/monitoramento. Não é teste psicológico nem diagnóstico.",
         "acceptLabel": "Concordo e quero responder",
         "declineLabel": "Sair"
       },

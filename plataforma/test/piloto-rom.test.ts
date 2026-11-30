@@ -60,10 +60,15 @@ describe('pacote piloto-rom (formulário-piloto EBP, motor estendido)', () => {
     for (const t of [...c.trials, ...cl.trials]) expect(t.allowBlank).toBe(true)
   })
 
-  it('abertura ACCEPT: contexto fictício + aviso de rastreio/não diagnóstico + rótulos dos botões', () => {
+  it('abertura ACCEPT: contexto fictício + explicação dos dois projetos + natureza de validador + avisos', () => {
     const b = bloco('abertura') as { instructionText?: string, acceptLabel?: string, declineLabel?: string }
     expect(b.instructionText).toContain('formulário de EXEMPLO')
     expect(b.instructionText).toContain('dados fictícios')
+    // pedido do ozp (30/11): o aceite explica os dois projetos e a natureza da participação
+    expect(b.instructionText).toContain('Experimentos psicológicos com IA, em que a própria IA é o objeto de análise')
+    expect(b.instructionText).toContain('juízes para calibrar as avaliações')
+    expect(b.instructionText).toContain('Metodologias de avaliação de serviços psicológicos')
+    expect(b.instructionText).toContain('não é uma pesquisa: você fornece referência de especialista — um validador ou um parâmetro')
     expect(b.instructionText).toContain('instrumento de rastreio/monitoramento')
     expect(b.instructionText).toContain('Não é teste psicológico nem diagnóstico')
     // SP-1: "teste psicológico" só aparece na negação explícita
